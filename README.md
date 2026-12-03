@@ -4,34 +4,29 @@
 
 O Authopsy é uma ferramenta de linha de comando para analisar logs de autenticação SSH do Linux. Ela organiza tentativas de senha malsucedidas por endereço IP, destaca fontes com muitas falhas ou que tentaram acessar várias contas e aponta horários com atividade acima do padrão observado.
 
-O objetivo é ajudar estudantes e administradores a explorar registros de autenticação e reconhecer sinais que merecem investigação. Os alertas são indicadores simples: não confirmam, por si só, que houve um ataque. O projeto foi preparado como ferramenta didática para a atividade de Extensão Hackerspace, organizada pelo [HackoonSpace](https://hackoonspace.com/).
+O objetivo é ajudar o usuário a explorar registros de autenticação e reconhecer sinais que merecem investigação. Os alertas são indicadores simples: não confirmam, por si só, que houve um ataque.
 
 ## Pré-requisitos e recursos utilizados
 
-- Python 3.10 ou superior.
-- SQLite, incluído na biblioteca padrão do Python; não é necessário instalar ou iniciar um servidor de banco de dados.
-- Bibliotecas padrão do Python: `argparse`, `collections`, `datetime`, `ipaddress`, `math`, `pathlib`, `re` e `sqlite3`.
-- Git para obter o código-fonte.
-- Arquivo de log SSH para análise. O repositório inclui uma amostra sintética em `data/auth.log`.
+- Python 3.10 ou superior;
+- SQLite (incluído na biblioteca padrão do Python);
+- Bibliotecas padrão do Python: `argparse`, `collections`, `datetime`, `ipaddress`, `math`, `pathlib`, `re` e `sqlite3`;
+- Git para obter o código-fonte;
+- Arquivo de log SSH para análise. O repositório inclui uma amostra sintética em `data/auth.log`;
 
-Não foram usadas bibliotecas externas ou código de terceiros na implementação.
 
 ## Passo a passo
 
-1. O programa lê o arquivo de log linha por linha. Por padrão, usa `data/auth.log`; outro arquivo pode ser informado pela linha de comando.
-2. O parser seleciona registros `Failed password`, extrai horário, usuário e IP de origem e valida os campos essenciais. Linhas de autenticação bem-sucedida são ignoradas; registros incompletos ou com IP inválido são contados como malformados.
-3. Cada evento aceito é agrupado por endereço IP. O programa compara o número de falhas e a quantidade de nomes de usuário com os limites configurados.
-4. As falhas também são agrupadas por hora. O detector compara cada hora com uma linha de base calculada sobre todo o intervalo entre o primeiro e o último evento, incluindo horas sem atividade.
-5. Os resultados aparecem no terminal. Se solicitado, o programa também gera um gráfico HTML independente, com horas anômalas destacadas em vermelho.
-6. Por padrão, os eventos são salvos em `data/authopsy.sqlite3`. Uma restrição única por arquivo de origem e número da linha evita reimportar a mesma linha ao executar o programa novamente.
+1. Comecei estudando como os logs de autenticação Linux registram tentativas de conexão SSH para concluir quais eram os campos necessários e distinguir tentativas malsucedidas das bem-sucedidas.
+2. A partir dessa pesquisa, defini o primeiro objetivo: ler as falhas de senha SSH, extrair os campos relevantes e contar tentativas por endereço IP.
+3. Implementei um parser inicial e depois o refatorei em funções reutilizáveis, usando expressões regulares para extrair os campos.
+4. Adicionei a identificação de IPs com muitas falhas e de fontes que tentaram acessar vários usuários, depois tornei os limites configuráveis pelo terminal.
+5. Fiz testes automatizados para os casos válidos, inválidos e incompletos, e defini quais dados são essenciais para uma tentativa e quais podiam faltar.
+6. Considerei usar PostgreSQL, mas acabei mudando pro SQLite para que o projeto funcione sem servidor. A chave por arquivo e número da linha permite reprocessar um log sem duplicar os mesmos registros.
+7. Acrescentei análise por hora e geração de um relatório HTML.
+8. Ampliei o log sintético para demonstrar os alertas, entradas ignoradas e registros malformados.
 
-Arquivos principais:
-
-- `src/main.py`: parsing, análise, opções de linha de comando e geração do relatório HTML.
-- `src/storage.py`: gravação idempotente dos eventos no SQLite.
-- `src/schema.sql`: tabela e índices do banco local.
-- `data/auth.log`: amostra sintética para demonstração.
-- `tests/test_parser.py`: testes do parser.
+Os principais arquivos implementados foram `src/main.py` (parser, análise, CLI e relatório), `src/storage.py` e `src/schema.sql` (persistência SQLite), `data/auth.log` (amostra sintética) e `tests/test_parser.py` (testes do parser).
 
 ## Instalação
 
@@ -99,19 +94,17 @@ python -m unittest discover -s tests
 ## Bugs e problemas conhecidos
 
 - O parser cobre tentativas OpenSSH com senha registradas como `Failed password`. Ele não analisa todos os tipos de autenticação SSH, eventos `sudo` ou outros formatos de log.
-- O timestamp sem ano recebe o ano informado ou, por padrão, o ano atual. Para arquivos históricos, é necessário fornecer `--year`.
-- A regra temporal é heurística e serve para destacar períodos para investigação; ela não substitui uma plataforma de monitoramento ou uma análise de segurança completa.
-- A deduplicação usa caminho do arquivo e número da linha. Se um arquivo for truncado ou substituído mantendo o mesmo caminho, linhas novas que reutilizem números antigos podem ser ignoradas pelo banco existente.
-- O banco local contém nomes de usuário, IPs e linhas originais dos logs. Arquivos de logs reais podem conter informações sensíveis; mantenha o banco protegido e não o publique. Arquivos `*.sqlite3` e `*.db` estão ignorados pelo Git.
-- A amostra do projeto é sintética. A compatibilidade com variações de logs de distribuições diferentes ainda precisa ser conferida com arquivos reais.
+- Se você não informar o ano desejado, o timestamp sem ano recebe o ano atual por padrão, o que não é muito fiel.
+- A regra de tempo serve para destacar períodos para investigação, não substitui uma plataforma de monitoramento ou uma análise de segurança real.
+- O banco local contém nomes de usuário, IPs e linhas originais dos logs. Arquivos de logs reais podem conter informações sensíveis. Arquivos `*.sqlite3` e `*.db` estão ignorados pelo Git, mas cuidado.
+- A amostra do projeto é sintética. A compatibilidade com variações de logs de distribuições diferentes precisaria ser conferida com dados reais.
 
 ## Autores
 
-- PREENCHER AQUI — nome e perfil GitHub de cada integrante do grupo.
+- [Isabella Camillo](https://github.com/isitasz)
 
 ## Demais anotações e referências
 
-- Projeto realizado para a atividade de Extensão Hackerspace da Universidade Federal de São Carlos, campus Sorocaba, organizada pelo [HackoonSpace](https://hackoonspace.com/).
 - Documentação do módulo [`sqlite3`](https://docs.python.org/3/library/sqlite3.html) do Python.
 - Documentação do módulo [`ipaddress`](https://docs.python.org/3/library/ipaddress.html) do Python.
 - O banco SQLite e o relatório HTML são criados localmente durante a execução e não precisam ser adicionados ao repositório.
@@ -120,8 +113,10 @@ python -m unittest discover -s tests
 
 Adicione pelo menos três imagens hospedadas neste repositório antes da entrega:
 
-![Execução e alertas no terminal](PREENCHER AQUI)
 
-![Gráfico HTML de tentativas por hora](PREENCHER AQUI)
+![Exemplo de registros analisados ou dados persistidos](img/log-example)
 
-![Exemplo de registros analisados ou dados persistidos](PREENCHER AQUI)
+![Execução e alertas no terminal](img/execution.png)
+
+![Gráfico HTML de tentativas por hora](img/graph.png)
+
