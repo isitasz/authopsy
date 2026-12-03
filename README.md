@@ -1,80 +1,127 @@
 # authopsy
 
-Authopsy parses Linux SSH authentication logs, summarizes failed password attempts, highlights suspicious sources, and saves events in a local SQLite database. It supports traditional syslog timestamps such as `Oct 10 10:01:02`.
+## Conceito do projeto
 
-## Requirements
+O Authopsy é uma ferramenta de linha de comando para analisar logs de autenticação SSH do Linux. Ela organiza tentativas de senha malsucedidas por endereço IP, destaca fontes com muitas falhas ou que tentaram acessar várias contas e aponta horários com atividade acima do padrão observado.
 
-- Python 3.10 or newer
-- No third-party packages or database server are required. SQLite is included with Python.
+O objetivo é ajudar estudantes e administradores a explorar registros de autenticação e reconhecer sinais que merecem investigação. Os alertas são indicadores simples: não confirmam, por si só, que houve um ataque. O projeto foi preparado como ferramenta didática para a atividade de Extensão Hackerspace, organizada pelo [HackoonSpace](https://hackoonspace.com/).
 
-## Run an analysis
+## Pré-requisitos e recursos utilizados
 
-From the repository root:
+- Python 3.10 ou superior.
+- SQLite, incluído na biblioteca padrão do Python; não é necessário instalar ou iniciar um servidor de banco de dados.
+- Bibliotecas padrão do Python: `argparse`, `collections`, `datetime`, `ipaddress`, `math`, `pathlib`, `re` e `sqlite3`.
+- Git para obter o código-fonte.
+- Arquivo de log SSH para análise. O repositório inclui uma amostra sintética em `data/auth.log`.
+
+Não foram usadas bibliotecas externas ou código de terceiros na implementação.
+
+## Passo a passo
+
+1. O programa lê o arquivo de log linha por linha. Por padrão, usa `data/auth.log`; outro arquivo pode ser informado pela linha de comando.
+2. O parser seleciona registros `Failed password`, extrai horário, usuário e IP de origem e valida os campos essenciais. Linhas de autenticação bem-sucedida são ignoradas; registros incompletos ou com IP inválido são contados como malformados.
+3. Cada evento aceito é agrupado por endereço IP. O programa compara o número de falhas e a quantidade de nomes de usuário com os limites configurados.
+4. As falhas também são agrupadas por hora. O detector compara cada hora com uma linha de base calculada sobre todo o intervalo entre o primeiro e o último evento, incluindo horas sem atividade.
+5. Os resultados aparecem no terminal. Se solicitado, o programa também gera um gráfico HTML independente, com horas anômalas destacadas em vermelho.
+6. Por padrão, os eventos são salvos em `data/authopsy.sqlite3`. Uma restrição única por arquivo de origem e número da linha evita reimportar a mesma linha ao executar o programa novamente.
+
+Arquivos principais:
+
+- `src/main.py`: parsing, análise, opções de linha de comando e geração do relatório HTML.
+- `src/storage.py`: gravação idempotente dos eventos no SQLite.
+- `src/schema.sql`: tabela e índices do banco local.
+- `data/auth.log`: amostra sintética para demonstração.
+- `tests/test_parser.py`: testes do parser.
+
+## Instalação
+
+Clone o repositório e entre na pasta do projeto:
 
 ```bash
-python src/main.py
+git clone https://github.com/isitasz/authopsy.git
+cd authopsy
 ```
 
-The default input is `data/auth.log`. Choose another file and tune thresholds with:
+Não é necessário instalar dependências adicionais. Para criar um ambiente virtual opcional:
 
 ```bash
-python src/main.py --log-file /var/log/auth.log \
-  --brute-force-threshold 5 --multiple-user-threshold 3
+python -m venv .venv
+source .venv/bin/activate
 ```
 
-Traditional syslog timestamps omit the year and timezone. Authopsy assigns the current year and interprets the time in the analyzer machine's local timezone. Use `--year YEAR` when analyzing a file from a different year. Hourly output and reports use UTC so events can be compared consistently.
+No Windows, ative o ambiente virtual com:
 
-## HTML report
+```powershell
+.venv\Scripts\Activate.ps1
+```
 
-Create a self-contained chart of failed attempts per hour:
+## Execução
+
+Analise a amostra incluída, salve os eventos no banco local padrão e gere um gráfico:
 
 ```bash
-python src/main.py --log-file /var/log/auth.log --report authopsy-report.html
+python src/main.py --report /tmp/authopsy-demo.html
 ```
 
-The analyzer estimates a per-hour Poisson baseline across the full period between the first and last event, including quiet hours. A bucket is marked when it exceeds `max(3, ceil(mean + 3 × sqrt(mean)))`; a period of at least three hours is required. This simple rule works on sparse activity better than calculating a standard deviation from only busy hours. It is a signal for review, not a conclusion that an attack occurred.
+Abra `/tmp/authopsy-demo.html` em um navegador para visualizar o gráfico. A amostra inclui logins aceitos (ignorados), uma linha malformada e uma rajada sintética que deve acionar os alertas.
 
-## Local storage and repeatable ingestion
-
-Parsed events are saved automatically to `data/authopsy.sqlite3`; the schema is created on first run. The database file is ignored by Git. To select another location:
+Para analisar um arquivo real:
 
 ```bash
-python src/main.py --log-file /var/log/auth.log --database ~/authopsy.sqlite3
+python src/main.py --log-file /var/log/auth.log --report relatorio.html
 ```
 
-Use `--no-store` to analyze a log without saving it. Each stored event includes its timestamp, username, validated IP, optional connection/process metadata, original log line, source file, and line number. A unique constraint on `(source_file, line_number)` makes it safe to run the same file again: already imported rows are skipped. Re-run the command to ingest appended log data. Authopsy does not run as a background service or follow a live log file.
+As opções disponíveis incluem:
 
-## Event rules
+- `--log-file CAMINHO`: escolhe o arquivo de entrada.
+- `--database CAMINHO`: escolhe o arquivo SQLite; o padrão é `data/authopsy.sqlite3`.
+- `--no-store`: analisa sem gravar os eventos no banco.
+- `--report CAMINHO`: grava o relatório HTML no caminho indicado.
+- `--year ANO`: define o ano de timestamps syslog que não incluem ano.
+- `--brute-force-threshold N`: define quantas falhas por IP acionam o alerta (padrão: 5).
+- `--multiple-user-threshold N`: define quantos usuários distintos por IP acionam o alerta (padrão: 3).
 
-Only `Failed password` records are analyzed. Timestamp, username, and valid source IP are required. Source port, hostname, process name, and PID are optional. Other log lines are ignored. Malformed authentication lines are counted by reason.
+Exemplo sem persistência, usando limites diferentes:
 
-## Development
+```bash
+python src/main.py --log-file /var/log/auth.log --no-store \
+  --brute-force-threshold 10 --multiple-user-threshold 4
+```
 
-Run the parser test suite with:
+Os timestamps tradicionais do syslog, como `Oct 10 10:01:02`, não incluem ano nem fuso. O programa usa o ano atual e o fuso local da máquina que o executa; os agrupamentos horários são exibidos em UTC. Para um arquivo de outro ano, informe `--year`.
+
+Para executar os testes existentes:
 
 ```bash
 python -m unittest discover -s tests
 ```
 
-For a quick demo, run `python src/main.py --report /tmp/authopsy-demo.html` and open the generated report. The sample file is synthetic and includes ordinary failures, a burst, ignored successful logins, and a malformed record. The burst should trigger the source-IP alert and the red hourly anomaly bar.
+## Bugs e problemas conhecidos
 
-## Project layout
+- O parser cobre tentativas OpenSSH com senha registradas como `Failed password`. Ele não analisa todos os tipos de autenticação SSH, eventos `sudo` ou outros formatos de log.
+- O timestamp sem ano recebe o ano informado ou, por padrão, o ano atual. Para arquivos históricos, é necessário fornecer `--year`.
+- A regra temporal é heurística e serve para destacar períodos para investigação; ela não substitui uma plataforma de monitoramento ou uma análise de segurança completa.
+- A deduplicação usa caminho do arquivo e número da linha. Se um arquivo for truncado ou substituído mantendo o mesmo caminho, linhas novas que reutilizem números antigos podem ser ignoradas pelo banco existente.
+- O banco local contém nomes de usuário, IPs e linhas originais dos logs. Arquivos de logs reais podem conter informações sensíveis; mantenha o banco protegido e não o publique. Arquivos `*.sqlite3` e `*.db` estão ignorados pelo Git.
+- A amostra do projeto é sintética. A compatibilidade com variações de logs de distribuições diferentes ainda precisa ser conferida com arquivos reais.
 
-```text
-data/auth.log       synthetic sample input
-data/authopsy.sqlite3 local event database (created on first run)
-src/main.py         parsing, analysis, CLI, and HTML report
-src/schema.sql      SQLite event schema and indexes
-src/storage.py      idempotent SQLite persistence
-tests/              parser tests
-```
+## Autores
 
-## Roadmap status
+- PREENCHER AQUI — nome e perfil GitHub de cada integrante do grupo.
 
-- [x] reusable parsing and malformed record handling
-- [x] configurable alert thresholds
-- [x] normalized timestamps and required/optional event fields
-- [x] local SQLite schema and structured event storage
-- [x] repeatable, idempotent batch ingestion suitable for a cron or systemd timer
-- [x] hourly activity analysis and simple anomaly signals
-- [x] standalone HTML visualization
+## Demais anotações e referências
+
+- Projeto realizado para a atividade de Extensão Hackerspace da Universidade Federal de São Carlos, campus Sorocaba, organizada pelo [HackoonSpace](https://hackoonspace.com/).
+- Documentação do módulo [`sqlite3`](https://docs.python.org/3/library/sqlite3.html) do Python.
+- Documentação do módulo [`ipaddress`](https://docs.python.org/3/library/ipaddress.html) do Python.
+- O banco SQLite e o relatório HTML são criados localmente durante a execução e não precisam ser adicionados ao repositório.
+
+## Imagens e screenshots
+
+Adicione pelo menos três imagens hospedadas neste repositório antes da entrega:
+
+![Execução e alertas no terminal](PREENCHER AQUI)
+
+![Gráfico HTML de tentativas por hora](PREENCHER AQUI)
+
+![Exemplo de registros analisados ou dados persistidos](PREENCHER AQUI)
