@@ -111,9 +111,6 @@ python -m unittest discover -s tests
 
 ## Imagens e screenshots
 
-Adicione pelo menos três imagens hospedadas neste repositório antes da entrega:
-
-
 ![Exemplo de registros analisados ou dados persistidos](img/log-example.png)
 
 ![Execução e alertas no terminal](img/execution.png)
