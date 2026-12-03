@@ -1,5 +1,6 @@
 
 import unittest
+from datetime import datetime
 from src.main import parse_log_line
 
 
@@ -13,13 +14,17 @@ class TestParseLogLine(unittest.TestCase):
 
         event, error = parse_log_line(line)
         self.assertIsNone(error)
-        self.assertEqual(event["timestamp"], "Oct 10 10:01:02")
+        expected_timestamp = datetime.strptime(
+            f"{datetime.now().year} Oct 10 10:01:02", "%Y %b %d %H:%M:%S"
+        ).astimezone()
+        self.assertEqual(event["timestamp"], expected_timestamp)
         self.assertEqual(event["username"], "admin")
         self.assertEqual(event["ip"], "203.0.113.10")
         self.assertEqual(event["port"], 51234)
         self.assertEqual(event["hostname"], "server")
         self.assertEqual(event["process"], "sshd")
         self.assertEqual(event["pid"], 1201)
+        self.assertEqual(event["raw_line"], line)
     
     def test_successful_login_is_ignored(self):
         line = (
@@ -43,15 +48,20 @@ class TestParseLogLine(unittest.TestCase):
         self.assertIsNone(event)
         self.assertEqual(error, "invalid_ip")
 
-    def test_missing_port(self):
+    def test_optional_metadata_can_be_missing(self):
         line = (
-            "Oct 10 10:04:00 server sshd[1300]: "
-            "Failed password for admin from 203.0.113.50 port ssh2"
+            "Oct 10 10:04:00 Failed password for admin "
+            "from 203.0.113.50"
         )
 
         event, error = parse_log_line(line)
-        self.assertIsNone(event)
-        self.assertEqual(error, "missing_port")
+        self.assertIsNone(error)
+        self.assertEqual(event["username"], "admin")
+        self.assertEqual(event["ip"], "203.0.113.50")
+        self.assertIsNone(event["hostname"])
+        self.assertIsNone(event["process"])
+        self.assertIsNone(event["pid"])
+        self.assertIsNone(event["port"])
 
     def test_missing_timestamp(self):
         line = (
@@ -84,35 +94,15 @@ class TestParseLogLine(unittest.TestCase):
         self.assertIsNone(event)
         self.assertEqual(error, "missing_ip")
 
-    def test_missing_hostname(self):
+    def test_invalid_calendar_timestamp(self):
         line = (
-            "Oct 10 10:04:00 sshd[1300]: "
+            "Oct 35 10:04:00 server sshd[1300]: "
             "Failed password for admin from 203.0.113.50 port 51250 ssh2"
         )
 
         event, error = parse_log_line(line)
         self.assertIsNone(event)
-        self.assertEqual(error, "missing_hostname")
-
-    def test_missing_process(self):
-        line = (
-            "Oct 10 10:04:00 server [1300]: "
-            "Failed password for admin from 203.0.113.50 port 51250 "
-        )
-
-        event, error = parse_log_line(line)
-        self.assertIsNone(event)
-        self.assertEqual(error, "missing_process")
-
-    def test_missing_pid(self):
-        line = (
-            "Oct 10 10:04:00 server sshd: "
-            "Failed password for admin from 203.0.113.50 port 51250 ssh2"
-        )
-
-        event, error = parse_log_line(line)
-        self.assertIsNone(event)
-        self.assertEqual(error, "missing_pid")
+        self.assertEqual(error, "invalid_timestamp")
 
 
 if __name__ == "__main__":

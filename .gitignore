@@ -3,4 +3,13 @@ __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
-.env
+.mypy_cache/
+.ruff_cache/
+.coverage*
+.env*
+!.env.example
+/build/
+/dist/
+authopsy-report.html
+*.sqlite3
+*.db
